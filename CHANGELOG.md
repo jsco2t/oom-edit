@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
+### Added
+
+- Added local wiki-link navigation with aliases, relative note paths, and
+  heading fragments. Enter opens targets in tabs while preserving unsaved edits.
+- Added terminal-text rendering of Mermaid diagrams in Normal and Select;
+  Insert shows the original source. Unsupported or oversized diagrams retain a
+  readable source fallback, and line selections operate on the complete fence.
+- Added wiki-link and Mermaid examples to both kitchen-sink documents and a
+  sibling target note for local verification.
+
+### Changed
+
+- Added a bounded MIT-licensed Boxmaid fork using the existing vendored patch
+  pattern, with no new transitive dependencies.
+- Updated pulldown-cmark and rustix to resolve parser and transitive soundness
+  advisories.
+
 ## [0.7.1] - 2026-10-25
 
 ### Fixed

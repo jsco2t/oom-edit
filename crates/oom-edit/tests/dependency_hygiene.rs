@@ -295,21 +295,21 @@ fn spell_release_versions_and_exact_path_edges_are_reconciled() {
     let changelog =
         std::fs::read_to_string(root.join("CHANGELOG.md")).expect("changelog should be readable");
 
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.7.1");
-    assert!(tui_manifest.contains("version = \"0.7.1\""));
-    assert!(core_manifest.contains("version = \"0.7.1\""));
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.8.0");
+    assert!(tui_manifest.contains("version = \"0.8.0\""));
+    assert!(core_manifest.contains("version = \"0.8.0\""));
     assert!(spell_manifest.contains("version = \"0.1.0\""));
     assert!(tui_manifest
-        .contains("oom-edit-core = { path = \"../oom-edit-core\", version = \"=0.7.1\" }"));
+        .contains("oom-edit-core = { path = \"../oom-edit-core\", version = \"=0.8.0\" }"));
     assert_eq!(
         lockfile
-            .matches("name = \"oom-edit\"\nversion = \"0.7.1\"")
+            .matches("name = \"oom-edit\"\nversion = \"0.8.0\"")
             .count(),
         1
     );
     assert_eq!(
         lockfile
-            .matches("name = \"oom-edit-core\"\nversion = \"0.7.1\"")
+            .matches("name = \"oom-edit-core\"\nversion = \"0.8.0\"")
             .count(),
         1
     );
@@ -317,6 +317,7 @@ fn spell_release_versions_and_exact_path_edges_are_reconciled() {
     assert!(changelog.contains("## [0.6.6] - 2026-10-08"));
     assert!(changelog.contains("## [0.7.0] - 2026-10-12"));
     assert!(changelog.contains("## [0.7.1] - 2026-10-25"));
+    assert!(changelog.contains("## [0.8.0] - 2026-12-01"));
     assert!(changelog.contains("`oom-spell` 0.1.0"));
 }
 
