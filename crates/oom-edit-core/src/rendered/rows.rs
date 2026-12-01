@@ -412,7 +412,7 @@ impl RetainedRows {
             lang,
             content_span,
             indented: false,
-            ..
+            diagram: None,
         }) = model.blocks.get(index).map(|block| &block.kind)
         else {
             return false;
@@ -1621,7 +1621,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/kitchen-sink-1mb.md");
         let original = std::fs::read_to_string(path).unwrap();
-        assert_eq!(original.len(), 1_048_722);
+        assert_eq!(original.len(), 1_050_282);
         for (first_line, ranges) in [
             (600, vec![18003..18518, 18524..18551, 18556..18557]),
             (130, std::iter::once(3948..4243).collect()),

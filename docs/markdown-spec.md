@@ -197,3 +197,48 @@ emphasis & links (delimiter matching) → plain text.
 _Spec sources: CommonMark 0.31.2 (spec.commonmark.org) and GFM 0.29-gfm
 (github.github.com/gfm). Verify against those for edge cases — this page is a working
 summary, not a substitute for the conformance test suite (500+ examples)._
+
+## 10. oom-edit wiki-links and Mermaid rendering
+
+Wiki-links are an inline extension: `[[note]]` displays the destination name;
+`[[note|Label]]` displays the alias. Code spans, code blocks and escaped opening
+brackets remain literal. GFM table cells require `[[note\|Label]]` so the alias
+pipe does not split the cell. The separator escape is removed from the wiki
+destination, including when this spelling occurs in prose. Labels retain their
+exact parser leaf byte ranges; generated link numbers have no source bytes.
+
+Normal-mode Enter on a local link label requests an existing file in a tab.
+Wiki destinations without extensions gain `.md`; relative paths are relative
+to the current document, or the explicit host working directory for an unnamed
+buffer. Explicit paths and extensions are preserved. Standard links percent-decode
+local paths; wiki filenames retain literal percent characters. Both forms support
+decoded `#heading` fragments. Fragment matching accepts heading labels and lowercase
+identifiers containing letters, digits, `_` and `-`, with whitespace replaced by
+`-` and punctuation omitted. Repeated identifiers gain `-1`, `-2`, and so on.
+Unknown headings report a message. Remote URLs are displayed without execution.
+The generated link appendix retains Enter/yank destination copying.
+
+Fences whose first info word is `mermaid` (ASCII case-insensitive) remain literal
+code in the block parser. Its literal text events also supply a normalized diagram
+payload, removing container prefixes without changing authored bytes. Normal and
+Select render this payload through a bounded terminal text renderer. Insert always
+shows the unchanged source. Tilde fences, additional info words, CRLF, container
+blocks and unterminated working drafts follow the same rule.
+
+The renderer supports 22 diagram families with selective syntax coverage; it is
+not Mermaid.js syntax equivalence. Some charts use bars or lists. Unknown statements
+within supported families may be ignored by the renderer. Empty, unsupported,
+over-budget, nonfitting or incompatible-width pictures show the original fence
+with an explanation.
+Pictures are never wrapped across rows to force a fit. Rendering makes no network,
+terminal, browser or subprocess calls. Resource limits are documented in
+[`patches/boxmaid/PATCHES.md`](../patches/boxmaid/PATCHES.md).
+
+Every diagram picture cell is synthetic and source-less, including labels.
+The picture retains its complete authored fence as navigation identity, without
+reconstructing token positions from display text. Any touched portion is atomic
+for line Select yank/delete/change. Character/block selections have no byte ranges
+for individual picture cells. A complete-fence yank preserves its authored source;
+a partial character selection cannot acquire an entire hidden fence. Mermaid
+edits reparse their literal payload and rebuild their picture, bypassing ordinary
+code-interior model and rendered-row splice shortcuts.

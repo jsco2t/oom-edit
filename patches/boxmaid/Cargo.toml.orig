@@ -1,0 +1,38 @@
+[package]
+name = "boxmaid"
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "Mermaid diagrams for the terminal: flowcharts, sequence, class, state, ER, gantt and more, drawn with box characters"
+repository = "https://github.com/rickthegreatest/boxmaid"
+homepage = "https://github.com/rickthegreatest/boxmaid"
+documentation = "https://docs.rs/boxmaid"
+readme = "README.md"
+keywords = ["mermaid", "diagram", "terminal", "tui", "ascii"]
+categories = ["command-line-utilities", "visualization", "text-processing"]
+exclude = ["tests/"]
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+ratatui = { version = "0.29", optional = true, default-features = false }
+
+[features]
+default = []
+# A ratatui widget for diagrams.
+ratatui = ["dep:ratatui"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[[bin]]
+name = "boxmaid"
+path = "src/bin/boxmaid.rs"
+
+[[example]]
+name = "ratatui_viewer"
+required-features = ["ratatui"]
+
+[dev-dependencies]
+# The viewer example runs in a real terminal.
+ratatui = { version = "0.29", features = ["crossterm"] }

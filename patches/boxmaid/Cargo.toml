@@ -1,0 +1,14 @@
+[package]
+name = "boxmaid"
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "Mermaid diagrams rendered as text"
+repository = "https://github.com/rickthegreatest/boxmaid"
+publish = false
+autobins = false
+autoexamples = false
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }

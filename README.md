@@ -65,6 +65,38 @@ points are:
 | `Space q` | Quit |
 | `Space m` | Insert `---\ntitle: ""\n---\n\n` when the document has no front matter |
 
+## Links and diagrams
+
+Wiki-links support `[[note]]` and `[[note|Label]]`. In Normal mode, move onto
+a local wiki-link or standard Markdown link label and press Enter to open its
+target in a tab. Wiki note names resolve relative to the current file and gain
+`.md` when they have no extension. Existing tabs are focused with unsaved work
+preserved; missing targets report an error. Heading fragments work within and
+between documents. There is no vault-wide filename search. Web links display
+their destination; the editor does not launch a browser.
+
+Tab and Shift-Tab retain rendered link-target navigation. Enter or `y` on a row
+in the generated link index copies the destination. In a pipe table, escape the
+alias separator: `[[note\|Label]]`.
+
+Fenced `mermaid` blocks render as terminal box drawing in Normal and Select.
+Insert shows the original source. Rendering runs locally, without JavaScript,
+a browser or terminal image support. The renderer covers 22 diagram families
+with selective Mermaid syntax support; some chart families use text bars or lists.
+Unsupported, empty, oversized or nonfitting diagrams show a readable source
+fallback with an explanation. A fallback also preserves labels whose glyph widths
+cannot align with the renderer grid. Widen the pane when a picture cannot fit.
+
+Line Select (`V`) treats any selected portion of a diagram as its complete fence
+for yank, delete and change. Individual diagram cells have no source byte ownership;
+character and block selections cannot edit hidden Mermaid tokens through those cells.
+
+Try both features and their local targets with:
+
+```console
+make run ARGS=examples/kitchen-sink.md
+```
+
 ## Clipboard
 
 In rendered Select, plain `y` preserves the normal in-process yank and also

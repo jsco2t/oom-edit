@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "usage: performance_acceptance_1mb_core FIXTURE LINE"
     );
     let text = fs::read_to_string(&args[0])?;
-    assert_eq!(text.len(), 1_048_722);
+    assert_eq!(text.len(), 1_050_282);
     let line = args[1].parse::<usize>()?;
     let started = Instant::now();
     let mut session = EditorSession::from_text(&text);

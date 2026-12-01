@@ -3209,6 +3209,38 @@ impl App {
                     force,
                 });
             }
+            Effect::FollowLinkRequested { path, fragment } => {
+                let outcome = self.execute_lifecycle(LifecycleAction::HostOpen {
+                    path,
+                    options: OpenOptions::default(),
+                    existing_only: true,
+                });
+                match outcome {
+                    LifecycleOutcome::Open(
+                        OpenOutcome::Opened(id) | OpenOutcome::FocusedExisting(id),
+                    ) => {
+                        if let Some(fragment) = fragment.filter(|fragment| !fragment.is_empty()) {
+                            let found = self
+                                .tabs
+                                .iter_mut()
+                                .find(|entry| entry.serial == id.serial)
+                                .and_then(|entry| entry.session.jump_to_heading(&fragment));
+                            if found.is_none() {
+                                self.set_transient(
+                                    format!("Heading not found: {fragment}"),
+                                    oom_edit_core::Severity::Warning,
+                                );
+                            }
+                        }
+                        self.pending_scroll_follow = true;
+                    }
+                    LifecycleOutcome::Failed(error) => self.set_transient(
+                        format!("Open link: {error}"),
+                        oom_edit_core::Severity::Error,
+                    ),
+                    _ => {}
+                }
+            }
             Effect::ReloadCurrentRequested { force } => {
                 self.execute_lifecycle(LifecycleAction::ReloadTabs {
                     targets: vec![self.active_tab],

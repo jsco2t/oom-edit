@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://github.com/jsco2t/oom-edit"
-PACKAGES = ("oom-edit", "hjkl-buffer", "hjkl-engine", "tree-sitter-md", "dirs-sys")
+PACKAGES = ("oom-edit", "hjkl-buffer", "hjkl-engine", "tree-sitter-md", "dirs-sys", "boxmaid")
 
 
 def checked_revision(revision):
@@ -220,7 +220,7 @@ def check(directory, revision, tag=""):
         assert_provenance(metadata["packages"], revision, tag)
         run(["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"], directory, environment)
         run(["cargo", "test", "--offline", "--locked"], directory, environment)
-    print(f"PASS independent offline/locked consumer and all five sources: {revision}")
+    print(f"PASS independent offline/locked consumer and all {len(PACKAGES)} sources: {revision}")
 
 
 def negative_check(directory, revision):

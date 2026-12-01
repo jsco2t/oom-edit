@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let source = fs::read_to_string(fixture)?;
     assert_eq!(
         source.len(),
-        1_048_722,
+        1_050_282,
         "fixture must be the approved large note"
     );
     assert!(

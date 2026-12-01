@@ -920,6 +920,7 @@ fn test_fenced_code_blocks() {
             lang,
             content_span,
             indented,
+            ..
         } => {
             assert_eq!(lang.as_deref(), Some("rust"));
             assert!(!indented);
@@ -936,6 +937,7 @@ fn test_fenced_code_blocks() {
             lang,
             content_span,
             indented,
+            ..
         } => {
             assert_eq!(lang.as_deref(), Some("toml"));
             assert!(!indented);

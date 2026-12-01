@@ -147,6 +147,8 @@ pub enum BlockKind {
         /// Whether this block is indented (3-4 spaces / 1-2 tabs) rather than
         /// fenced with ```.
         indented: bool,
+        /// Parser-normalized Mermaid literal payload; absent for ordinary code.
+        diagram: Option<String>,
     },
     /// A list (ordered or unordered) with its items.
     List {
@@ -248,6 +250,8 @@ pub enum Inline {
         text: Vec<Inline>,
         /// Destination URL.
         dest: String,
+        /// Whether the destination uses wiki note-name resolution.
+        wiki: bool,
     },
     /// An image with alt text and destination URL.
     Image {
@@ -693,12 +697,18 @@ impl BlockModel {
     }
 }
 
+pub(crate) fn is_mermaid(lang: Option<&str>) -> bool {
+    lang.and_then(|lang| lang.split_whitespace().next())
+        .is_some_and(|lang| lang.eq_ignore_ascii_case("mermaid"))
+}
+
 pub(crate) fn markdown_options() -> Options {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_FOOTNOTES);
     options.insert(Options::ENABLE_TASKLISTS);
     options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_WIKILINKS);
     options
 }
 
@@ -762,6 +772,7 @@ enum BuildContext {
         lang: Option<String>,
         fence_len: usize,
         indented: bool,
+        diagram: Option<(String, std::ops::Range<usize>)>,
     },
     /// An HTML block.
     HtmlBlock { start: usize },
@@ -776,6 +787,7 @@ enum BuildContext {
         kind: InlineStackKind,
         start: usize,
         _dest: String,
+        wiki: bool,
         inlines: Vec<Inline>,
     },
 }
@@ -881,11 +893,18 @@ impl<'a> BlockBuilder<'a> {
                     let fence_line = &self.text[span.start..span.end];
                     fence_line.chars().take_while(|&c| c == '`').count()
                 };
+                let diagram = (!indented && is_mermaid(lang.as_deref())).then(|| {
+                    let start = self.text[span.clone()]
+                        .find('\n')
+                        .map_or(span.end, |at| span.start + at + 1);
+                    (String::new(), start..start)
+                });
                 self.stack.push(BuildContext::CodeFence {
                     start: span.start,
                     lang,
                     fence_len,
                     indented,
+                    diagram,
                 });
             }
 
@@ -910,6 +929,7 @@ impl<'a> BlockBuilder<'a> {
                     kind: InlineStackKind::Emph,
                     start: span.start,
                     _dest: String::new(),
+                    wiki: false,
                     inlines: Vec::new(),
                 });
             }
@@ -919,6 +939,7 @@ impl<'a> BlockBuilder<'a> {
                     kind: InlineStackKind::Strong,
                     start: span.start,
                     _dest: String::new(),
+                    wiki: false,
                     inlines: Vec::new(),
                 });
             }
@@ -928,15 +949,30 @@ impl<'a> BlockBuilder<'a> {
                     kind: InlineStackKind::Strike,
                     start: span.start,
                     _dest: String::new(),
+                    wiki: false,
                     inlines: Vec::new(),
                 });
             }
 
-            Event::Start(Tag::Link { dest_url, .. }) => {
+            Event::Start(Tag::Link {
+                dest_url,
+                link_type,
+                ..
+            }) => {
+                let wiki = matches!(link_type, pulldown_cmark::LinkType::WikiLink { .. });
+                let dest = if matches!(
+                    link_type,
+                    pulldown_cmark::LinkType::WikiLink { has_pothole: true }
+                ) {
+                    dest_url.strip_suffix('\\').unwrap_or(dest_url)
+                } else {
+                    dest_url
+                };
                 self.stack.push(BuildContext::InlineStack {
                     kind: InlineStackKind::Link,
                     start: span.start,
-                    _dest: dest_url.to_string(),
+                    _dest: dest.to_string(),
+                    wiki,
                     inlines: Vec::new(),
                 });
             }
@@ -946,6 +982,7 @@ impl<'a> BlockBuilder<'a> {
                     kind: InlineStackKind::Image,
                     start: span.start,
                     _dest: dest_url.to_string(),
+                    wiki: false,
                     inlines: Vec::new(),
                 });
             }
@@ -1100,6 +1137,7 @@ impl<'a> BlockBuilder<'a> {
                     lang,
                     fence_len,
                     indented,
+                    diagram,
                 }) = self.stack.pop()
                 {
                     let (content_start, content_end) = if indented {
@@ -1114,12 +1152,16 @@ impl<'a> BlockBuilder<'a> {
                         let content_end = span.end.saturating_sub(fence_len + 1);
                         (content_start, content_end)
                     };
+                    let content_span = diagram
+                        .as_ref()
+                        .map_or(content_start..content_end, |(_, span)| span.clone());
                     let block = Block {
                         span: start..span.end,
                         kind: BlockKind::CodeFence {
                             lang,
-                            content_span: content_start..content_end,
+                            content_span,
                             indented,
+                            diagram: diagram.map(|(body, _)| body),
                         },
                     };
                     self.emit_block(block);
@@ -1224,6 +1266,7 @@ impl<'a> BlockBuilder<'a> {
                     kind: InlineStackKind::Link,
                     start,
                     _dest,
+                    wiki,
                     mut inlines,
                     ..
                 }) = self.stack.pop()
@@ -1233,6 +1276,7 @@ impl<'a> BlockBuilder<'a> {
                         Inline::Link {
                             text,
                             dest: _dest.clone(),
+                            wiki,
                         },
                         start,
                     );
@@ -1270,6 +1314,18 @@ impl<'a> BlockBuilder<'a> {
 
             // ── Inline events ──────────────────────────────────────────
             Event::Text(text) => {
+                if let Some(BuildContext::CodeFence {
+                    diagram: Some((body, content)),
+                    ..
+                }) = self.stack.last_mut()
+                {
+                    if body.is_empty() {
+                        content.start = span.start;
+                    }
+                    content.end = span.end;
+                    body.push_str(text);
+                    return;
+                }
                 let leaf = mapped_leaf(text, span.clone(), self.text, true, false);
                 self.push_inline(Inline::Text(leaf), span.start);
             }
@@ -1506,6 +1562,7 @@ impl<'a> BlockBuilder<'a> {
                     lang,
                     fence_len,
                     indented,
+                    diagram,
                 } => {
                     let content_start = start + fence_len + 1;
                     let content_end = text_end.saturating_sub(fence_len + 1);
@@ -1513,8 +1570,11 @@ impl<'a> BlockBuilder<'a> {
                         span: start..text_end,
                         kind: BlockKind::CodeFence {
                             lang,
-                            content_span: content_start..content_end,
+                            content_span: diagram
+                                .as_ref()
+                                .map_or(content_start..content_end, |(_, span)| span.clone()),
                             indented,
+                            diagram: diagram.map(|(body, _)| body),
                         },
                     });
                 }
