@@ -15,6 +15,7 @@
 //! flat: each inline node carries exactly one `SemanticStyle`.
 
 mod blocks;
+mod mermaid;
 pub mod nav;
 mod retained;
 mod rows;
@@ -36,6 +37,7 @@ use wrap::{wrap_mapped_line, MappedLine};
 pub(crate) struct RenderedCodeFenceRegion {
     pub(crate) rows: Range<usize>,
     pub(crate) source: Range<usize>,
+    pub(crate) opaque: bool,
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
@@ -389,7 +391,14 @@ impl<'a> RenderedLayoutBuilder<'a> {
                 lang,
                 content_span,
                 indented,
-            } => self.render_code_fence(lang, content_span, *indented, &block.span),
+                diagram,
+            } => {
+                if let Some(body) = diagram {
+                    self.render_mermaid(body, &block.span);
+                } else {
+                    self.render_code_fence(lang, content_span, *indented, &block.span);
+                }
+            }
             BlockKind::List {
                 ordered,
                 tight,
@@ -603,6 +612,7 @@ impl<'a> RenderedLayoutBuilder<'a> {
             Inline::Link {
                 text: link_text,
                 dest,
+                ..
             } => {
                 let marker = self.register_link(dest.clone());
                 let mut mapped =
@@ -713,6 +723,7 @@ impl<'a> RenderedLayoutBuilder<'a> {
         self.code_fence_regions.push(RenderedCodeFenceRegion {
             rows: first_fence_line..self.lines.len(),
             source: source_start..source_end,
+            opaque: false,
         });
     }
 
@@ -924,8 +935,14 @@ impl<'a> RenderedLayoutBuilder<'a> {
         source: &Range<usize>,
     ) {
         let row_spans = markdown_table_row_spans(self.highlighter.text(), source, rows.len());
-        let table_lines =
-            table::render_table_with_rows(alignments, header, rows, source.clone(), self.width);
+        let table_lines = table::render_table_with_rows(
+            alignments,
+            header,
+            rows,
+            source.clone(),
+            self.width,
+            &mut |dest| self.register_link(dest.to_owned()),
+        );
 
         for line in table_lines {
             let (is_content, nearest_row) = match line.kind {

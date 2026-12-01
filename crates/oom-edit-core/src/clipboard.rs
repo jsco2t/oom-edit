@@ -6,10 +6,11 @@
 use std::fmt;
 use std::ops::Range;
 
+use crate::rendered::markdown_options;
 use crate::style::{
     RenderedLayout, RenderedLineRole, RenderedSelection, RenderedSelectionRow, SelectionShape,
 };
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Clipboard text represented both as Markdown source and rendered plain text.
@@ -78,7 +79,17 @@ pub(crate) fn rendered_selection_content(
             .peekable();
         // A complete rendered selection copies the original document, including
         // syntax and blank lines that have no rendered glyph of their own.
-        if visible_sources.peek().is_some()
+        let opaque_sources_covered = layout
+            .lines
+            .iter()
+            .filter(|line| {
+                line.kind == crate::style::LineKind::Content
+                    && line.role == RenderedLineRole::CodeFence
+                    && line.atoms.iter().all(|atom| atom.source.is_none())
+            })
+            .all(|line| range_is_covered(&line.source, &selection.source_ranges));
+        if opaque_sources_covered
+            && visible_sources.peek().is_some()
             && visible_sources.all(|source| range_is_covered(source, &selection.source_ranges))
         {
             let selected_end = selection.source_ranges.last().map_or(0, |range| range.end);
@@ -277,15 +288,6 @@ fn normalize_ranges(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
         normalized.push(range);
     }
     normalized
-}
-
-fn markdown_options() -> Options {
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_FOOTNOTES);
-    options.insert(Options::ENABLE_TASKLISTS);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    options
 }
 
 fn inline_construct_spans(markdown: &str) -> Vec<Range<usize>> {

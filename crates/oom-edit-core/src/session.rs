@@ -5,6 +5,7 @@
 //! `Effect`, `Viewport`). It composes `VimCore` (the hjkl wrapper) with the
 //! document model and highlighting pipeline.
 
+mod links;
 mod live_document;
 mod search;
 
@@ -1198,7 +1199,7 @@ mod tests {
     fn acceptance_1mb_mutation_work_profile() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kitchen-sink-1mb.md");
         let text = fs::read_to_string(path).unwrap();
-        assert_eq!(text.len(), 1_048_722);
+        assert_eq!(text.len(), 1_050_282);
         for (language, source_line) in [("rust", 3000), ("go", 20000)] {
             let mut session = EditorSession::from_text(&text);
             session.render_layout(100);
@@ -1244,7 +1245,7 @@ mod tests {
     fn acceptance_1mb_prose_batch_profile() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kitchen-sink-1mb.md");
         let original = fs::read_to_string(path).unwrap();
-        assert_eq!(original.len(), 1_048_722);
+        assert_eq!(original.len(), 1_050_282);
         for first_line in [600, 130] {
             let mut session = EditorSession::from_text(&original);
             session.render_layout(100);
@@ -1358,7 +1359,7 @@ mod tests {
     fn acceptance_1mb_contiguous_fence_edit_profile() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kitchen-sink-1mb.md");
         let original = fs::read_to_string(path).unwrap();
-        assert_eq!(original.len(), 1_048_722);
+        assert_eq!(original.len(), 1_050_282);
         for (language, first_line) in [("rust", 3000), ("go", 20000)] {
             let start = original
                 .split_inclusive('\n')
@@ -2286,6 +2287,13 @@ pub enum Effect {
         /// Force open (ignore unsaved changes).
         force: bool,
     },
+    /// Open an existing local Markdown link in a tab, preserving unsaved buffers.
+    FollowLinkRequested {
+        /// Target resolved relative to the source document; never a URL.
+        path: std::path::PathBuf,
+        /// Decoded heading fragment, when supplied by the link.
+        fragment: Option<String>,
+    },
     /// Reload the current file from disk, optionally discarding unsaved edits.
     ReloadCurrentRequested {
         /// Whether unsaved edits may be discarded.
@@ -2556,6 +2564,29 @@ fn project_selection_for_vim(selection: RenderedSelection) -> ProjectedSelection
     }
 }
 
+/// One whole-fence projection shared by metadata, copy and mutation.
+fn opaque_line_source(
+    mut source: Range<usize>,
+    rows: Range<usize>,
+    regions: &[RenderedCodeFenceRegion],
+) -> Option<Range<usize>> {
+    let mut touched = false;
+    for region in regions.iter().filter(|region| {
+        region.opaque && region.rows.start < rows.end && rows.start < region.rows.end
+    }) {
+        touched = true;
+        source.start = source.start.min(region.source.start);
+        source.end = source.end.max(region.source.end);
+        if region.rows.contains(&rows.start) {
+            source.start = region.source.start;
+        }
+        if region.rows.contains(&rows.end.saturating_sub(1)) {
+            source.end = region.source.end;
+        }
+    }
+    touched.then_some(source)
+}
+
 fn prepare_fenced_code_yank_selection(
     mut selection: RenderedSelection,
     layout: &RenderedLayout,
@@ -2572,6 +2603,17 @@ fn prepare_fenced_code_yank_selection(
             .row
             .max(selection.active.row)
             .saturating_add(1);
+    if selection.shape == SelectionShape::Line {
+        let source = selection
+            .source_ranges
+            .first()
+            .map_or(0, |range| range.start)
+            ..selection.source_ranges.last().map_or(0, |range| range.end);
+        if let Some(source) = opaque_line_source(source, selected_rows.clone(), fence_regions) {
+            selection.source_ranges = std::iter::once(source).collect();
+            return selection;
+        }
+    }
     if selection.shape == SelectionShape::Line
         && fence_regions.iter().any(|region| {
             region.rows.start < selected_rows.start && selected_rows.end < region.rows.end
@@ -2594,7 +2636,8 @@ fn prepare_fenced_code_yank_selection(
         .filter(|region| {
             selected_rows.start <= region.rows.start
                 && (region.rows.end <= selected_rows.end
-                    || (region.rows.start < selected_rows.end
+                    || (!region.opaque
+                        && region.rows.start < selected_rows.end
                         && layout.lines[region.rows.clone()]
                             .iter()
                             .flat_map(|line| &line.atoms)
@@ -3609,8 +3652,31 @@ impl EditorSession {
         Ok(vec![Effect::CursorMoved])
     }
 
-    /// Move the cursor to the closest source-backed rendered atom.
+    /// Jump to a decoded heading label or generated Markdown heading identifier.
+    ///
+    /// Identifiers are lowercase, retain letters, digits, `_` and `-`, replace
+    /// whitespace with `-`, and suffix duplicates with `-1`, `-2`, and so on.
+    /// Returns `None` without moving when no heading matches. This performs no I/O.
+    pub fn jump_to_heading(&mut self, fragment: &str) -> Option<Vec<Effect>> {
+        self.live.ensure_rendered_model();
+        let offset = links::heading(&self.live.rendered_model().blocks, fragment)?;
+        self.jump_to_offset(offset).ok()
+    }
+
+    /// Move to a source-backed atom, or to an opaque diagram's fence identity.
     pub fn move_to_rendered_point(&mut self, point: RenderedPoint) -> Vec<Effect> {
+        if let Some(region) = self
+            .rendered_state
+            .code_fence_regions
+            .iter()
+            .find(|region| region.opaque && region.rows.contains(&point.row))
+        {
+            let position = self.live.position_for_byte_offset(region.source.start);
+            self.live.jump_to(position.0, position.1);
+            self.rendered_state.cursor = RenderedCursor::at(point);
+            self.refresh_character_selection();
+            return vec![Effect::CursorMoved];
+        }
         let candidate = if let Some(layout) = self.rendered_state.layout_cache.as_ref() {
             nav::source_backed_point(point, layout).and_then(|point| {
                 nav::source_for_point(point, layout).map(|source| (point, source))
@@ -3897,7 +3963,7 @@ impl EditorSession {
         } else {
             self.selection_lines(active.anchor.point, active.active.point)
         };
-        Some(nav::project_selection_from_rows(
+        let mut selection = nav::project_selection_from_rows(
             active.anchor.point,
             active.active.point,
             active.kind.shape(),
@@ -3908,7 +3974,36 @@ impl EditorSession {
                 SelectionKind::Line | SelectionKind::Block => None,
             },
             self.live.text_ref(),
-        ))
+        );
+        if selection.shape == SelectionShape::Line {
+            let source = selection
+                .source_ranges
+                .first()
+                .map_or(0, |range| range.start)
+                ..selection.source_ranges.last().map_or(0, |range| range.end);
+            let rows = selection.anchor.row.min(selection.active.row)
+                ..selection
+                    .anchor
+                    .row
+                    .max(selection.active.row)
+                    .saturating_add(1);
+            if let Some(source) =
+                opaque_line_source(source, rows, &self.rendered_state.code_fence_regions)
+            {
+                selection.source_ranges = std::iter::once(source).collect();
+                for row in &mut selection.rows {
+                    if let Some(region) = self
+                        .rendered_state
+                        .code_fence_regions
+                        .iter()
+                        .find(|region| region.opaque && region.rows.contains(&row.row))
+                    {
+                        row.source_ranges = std::iter::once(region.source.clone()).collect();
+                    }
+                }
+            }
+        }
+        Some(selection)
     }
 
     fn selection_lines(
@@ -5378,6 +5473,13 @@ impl EditorSession {
                 )];
             }
         }
+        if key.mods == Modifiers::default() && key.code.kind == KeyCodeKind::Enter {
+            if let Some(effects) = self.follow_link_at_cursor() {
+                self.rendered_state.count = 0;
+                self.rendered_state.register_input = RegisterInput::Default;
+                return effects;
+            }
+        }
         if key.mods.ctrl && matches!(key.code.kind, KeyCodeKind::Char('v' | 'V')) {
             return self.enter_select(SelectionShape::Block);
         }
@@ -5565,6 +5667,82 @@ impl EditorSession {
             }
         }
         self.handle_rendered_navigation_key(key)
+    }
+
+    fn follow_link_at_cursor(&mut self) -> Option<Vec<Effect>> {
+        let point = self.rendered_state.cursor.point();
+        let offset = if let Some(layout) = self.rendered_state.layout_cache.as_ref() {
+            nav::source_for_point(point, layout)?.start
+        } else {
+            let row = self.rendered_state.row_cache.as_mut()?.row_current(
+                point.row,
+                self.live.rendered_model(),
+                self.live.text_ref(),
+                self.live.highlighter(),
+                self.rendered_state.last_width,
+            )?;
+            row.atoms
+                .iter()
+                .find(|atom| atom.columns.contains(&point.column))?
+                .source
+                .as_ref()?
+                .start
+        };
+        let (destination, wiki) = links::at_source(&self.live.rendered_model().blocks, offset)?;
+        let destination = destination.to_owned();
+        let message = |text: String| {
+            vec![Effect::Message {
+                text,
+                severity: Severity::Warning,
+            }]
+        };
+        if destination.starts_with("//")
+            || destination
+                .split('/')
+                .next()
+                .is_some_and(|part| part.contains(':'))
+        {
+            return Some(vec![Effect::Message {
+                text: format!("Link: {destination}"),
+                severity: Severity::Info,
+            }]);
+        }
+        let (path, fragment) = destination
+            .split_once('#')
+            .map_or((destination.as_str(), None), |(path, fragment)| {
+                (path, Some(fragment))
+            });
+        let fragment = match fragment.map(links::decode) {
+            Some(Some(value)) => Some(value),
+            Some(None) => return Some(message("Invalid link fragment encoding".into())),
+            None => None,
+        };
+        if path.is_empty() {
+            return Some(match fragment.as_deref() {
+                Some("") | None => self.jump_to_offset(0).unwrap_or_default(),
+                Some(fragment) => self
+                    .jump_to_heading(fragment)
+                    .unwrap_or_else(|| message(format!("Heading not found: {fragment}"))),
+            });
+        }
+        let path = if wiki {
+            path.to_owned()
+        } else {
+            match links::decode(path) {
+                Some(path) => path,
+                None => return Some(message("Invalid link path encoding".into())),
+            }
+        };
+        let mut path = std::path::PathBuf::from(path);
+        if wiki && path.extension().is_none() {
+            path.set_extension("md");
+        }
+        if path.is_relative() {
+            if let Some(parent) = self.path().and_then(std::path::Path::parent) {
+                path = parent.join(path);
+            }
+        }
+        Some(vec![Effect::FollowLinkRequested { path, fragment }])
     }
 
     fn focused_synthetic_link_destination(&self) -> Option<String> {
@@ -6407,6 +6585,16 @@ impl EditorSession {
             .get(last + 1)
             .copied()
             .unwrap_or(self.live.text_ref().len());
+        let rows = active.anchor.point.row.min(active.active.point.row)
+            ..active
+                .anchor
+                .point
+                .row
+                .max(active.active.point.row)
+                .saturating_add(1);
+        let source = opaque_line_source(start..end, rows, &self.rendered_state.code_fence_regions)
+            .unwrap_or(start..end);
+        let (start, end) = (source.start, source.end);
         if start >= end {
             return Vec::new();
         }

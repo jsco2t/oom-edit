@@ -99,6 +99,163 @@ fn key(ch: char) -> KeyInput {
     }
 }
 
+#[test]
+fn wiki_links_open_existing_targets_and_preserve_dirty_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.md");
+    let target = dir.path().join("target.md");
+    std::fs::write(&source, "[[target|Go]]\n").unwrap();
+    std::fs::write(&target, "# Target\n").unwrap();
+    let mut pane = construct(dir.path(), vec![source.clone()]).pane;
+    let now = Instant::now();
+    let original = pane.active_tab().unwrap();
+    pane.render(80, 24, now);
+    pane.handle_input(PaneInput::Key(key('A')), now);
+    pane.handle_input(PaneInput::Key(key('!')), now);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Esc)), now);
+    assert!(pane.status().unwrap().dirty);
+    pane.handle_input(PaneInput::Key(key('g')), now);
+    pane.handle_input(PaneInput::Key(key('g')), now);
+    pane.handle_input(PaneInput::Key(key('0')), now);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+    assert_eq!(pane.tabs().len(), 2);
+    assert_eq!(
+        pane.status().unwrap().path.as_deref(),
+        Some(target.as_path())
+    );
+    pane.focus_tab(&original).unwrap();
+    assert!(pane.status().unwrap().dirty);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+    assert_eq!(
+        pane.tabs().len(),
+        2,
+        "canonical target must be focused, not duplicated"
+    );
+    assert_eq!(std::fs::read_to_string(source).unwrap(), "[[target|Go]]\n");
+}
+
+#[test]
+fn wiki_links_missing_targets_never_create_a_buffer_or_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.md");
+    std::fs::write(&source, "[[missing|Go]]\n").unwrap();
+    let mut pane = construct(dir.path(), vec![source]).pane;
+    let now = Instant::now();
+    pane.render(80, 24, now);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+    assert_eq!(pane.tabs().len(), 1);
+    assert!(!dir.path().join("missing.md").exists());
+    assert!(pane.drain_events().iter().any(|event| matches!(event, PaneEvent::Failed { error, .. } if error.kind == PaneErrorKind::Missing)));
+}
+
+#[test]
+fn wiki_links_open_a_cold_target_at_its_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.md");
+    std::fs::write(&source, "[[target#intro|Go]]\n").unwrap();
+    std::fs::write(dir.path().join("target.md"), "top\n\n# Intro\n").unwrap();
+    let mut pane = construct(dir.path(), vec![source]).pane;
+    let now = Instant::now();
+    pane.render(80, 24, now);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+    assert_eq!(pane.tabs().len(), 2);
+    assert_eq!(pane.status().unwrap().ruler.line, 3);
+}
+
+#[test]
+fn mermaid_pane_shows_diagrams_only_on_rendered_surfaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("diagram.md");
+    std::fs::write(
+        &path,
+        "```mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n```\n",
+    )
+    .unwrap();
+    let mut pane = construct(dir.path(), vec![path]).pane;
+    let now = Instant::now();
+    let text = |pane: &mut EditorPane| {
+        let frame = pane.render(100, 40, now);
+        let mut text = String::new();
+        for row in 0..frame.height {
+            for col in 0..frame.width {
+                text.push_str(&frame.cell(col, row).unwrap().symbol);
+            }
+            text.push('\n');
+        }
+        text
+    };
+    let normal = text(&mut pane);
+    assert!(normal.contains("Alpha") && normal.contains("Beta"));
+    assert!(!normal.contains("flowchart LR"));
+    pane.handle_input(PaneInput::Key(key('V')), now);
+    assert_eq!(pane.status().unwrap().mode, Mode::Select);
+    assert!(!text(&mut pane).contains("flowchart LR"));
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Esc)), now);
+    pane.handle_input(PaneInput::Key(key('i')), now);
+    assert_eq!(pane.status().unwrap().mode, Mode::Insert);
+    assert!(text(&mut pane).contains("flowchart LR"));
+}
+
+#[test]
+fn wiki_links_obey_file_policy_before_reading_a_target() {
+    struct DenyTarget;
+    impl FileAccessPolicy for DenyTarget {
+        fn authorize(&self, _: FileOperation, path: &Path) -> Result<(), FilePolicyError> {
+            if path.file_name().is_some_and(|name| name == "target.md") {
+                Err(FilePolicyError {
+                    reason: "target denied".into(),
+                })
+            } else {
+                Ok(())
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.md");
+    std::fs::write(&source, "[[target|Go]]\n").unwrap();
+    std::fs::write(dir.path().join("target.md"), [0xff]).unwrap();
+    let mut pane = construct_with_policy(dir.path(), vec![source], Box::new(DenyTarget)).pane;
+    let now = Instant::now();
+    pane.render(80, 24, now);
+    pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+    assert_eq!(pane.tabs().len(), 1);
+    assert!(pane.drain_events().iter().any(|event| matches!(event, PaneEvent::Failed { error, .. } if error.kind == PaneErrorKind::Denied)));
+}
+
+#[test]
+fn wiki_links_focus_dirty_existing_targets_and_apply_fragments_in_both_hosts() {
+    for policy in [CommandPolicy::Embedded, CommandPolicy::Standalone] {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.md");
+        let source = dir.path().join("source.md");
+        std::fs::write(&target, "# Target\n\n## Some heading\nbody\n").unwrap();
+        std::fs::write(&source, "[[target#some-heading|Go]]\n").unwrap();
+        let mut pane = construct_with_options(
+            dir.path(),
+            vec![target.clone()],
+            Box::new(AllowAllFileAccess),
+            PaneOptions {
+                command_policy: policy,
+                ..PaneOptions::default()
+            },
+        )
+        .pane;
+        let now = Instant::now();
+        pane.render(80, 24, now);
+        pane.handle_input(PaneInput::Key(key('A')), now);
+        pane.handle_input(PaneInput::Key(key('!')), now);
+        pane.handle_input(PaneInput::Key(special(KeyCodeKind::Esc)), now);
+        pane.open_existing(&source, OpenOptions::default()).unwrap();
+        pane.render(80, 24, now);
+        pane.handle_input(PaneInput::Key(special(KeyCodeKind::Enter)), now);
+        assert_eq!(pane.tabs().len(), 2);
+        let status = pane.status().unwrap();
+        assert_eq!(status.path.as_deref(), Some(target.as_path()));
+        assert!(status.dirty);
+        assert_eq!(status.ruler.line, 3);
+    }
+}
+
 fn status_row(pane: &mut EditorPane, now: Instant) -> String {
     let frame = pane.render(80, 24, now);
     (0..frame.width)

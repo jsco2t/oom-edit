@@ -20,6 +20,16 @@ class DownstreamTests(unittest.TestCase):
     def test_fr_112_independent_consumer_sources(self):
         assert_provenance(self.packages, self.revision)
 
+    def test_mermaid_fork_uses_the_existing_patch_and_provenance_pattern(self):
+        import tomllib
+        self.assertIn("boxmaid", PACKAGES)
+        parsed = tomllib.loads(manifest(self.revision))
+        self.assertEqual(parsed["patch"]["crates-io"].get("boxmaid"), {"git": ORIGIN, "rev": self.revision})
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        core = tomllib.loads((ROOT / "crates/oom-edit-core/Cargo.toml").read_text())
+        self.assertEqual(workspace["patch"]["crates-io"]["boxmaid"], {"path": "patches/boxmaid"})
+        self.assertEqual(core["dependencies"]["boxmaid"], {"version": "=0.1.1", "default-features": False})
+
     def test_fr_112_patch_provenance_negative(self):
         for name in PACKAGES:
             with self.subTest(name=name, failure="missing"):

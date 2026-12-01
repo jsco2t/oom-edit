@@ -753,6 +753,54 @@ This is a setext h2
 
 ---
 
+## Wiki-links and Mermaid diagrams
+
+Move onto [[wiki-link-target|the local linked note]] and press Enter to open it
+in a tab. [[wiki-link-target]] uses its note name as its label. The same target
+also works as a [standard link](wiki-link-target.md). Try
+[[wiki-link-target#local-target|a heading in that note]] and [[#final-paragraph|a heading here]].
+Tab and Shift-Tab retain link-target navigation. Enter or `y` in the generated
+link index copies the destination. Inline `[[literal]]` remains code.
+
+| Link form | Local target |
+|---|---|
+| Wiki alias | [[wiki-link-target\|Open the local note]] |
+| Standard | [Open the local note](wiki-link-target.md) |
+
+The following logical fabric renders as terminal box drawing in Normal and Select.
+Press `i` to edit its Mermaid source. Line Select (`V`) treats any selected part
+of a diagram as its whole fence for yank, delete, and change. Character and block
+Select skip the generated picture cells. Widen a narrow pane if the source fallback
+reports that the picture cannot fit.
+
+```mermaid
+flowchart LR
+    subgraph A[Node A]
+        CA[CPU and host RAM]
+        GA[GPU and GPU memory]
+        HA[InfiniBand HCA]
+        CA --- HA
+        GA --- HA
+    end
+    HA --- S[InfiniBand switch fabric]
+    S --- HB[InfiniBand HCA]
+    subgraph B[Node B]
+        HB
+        CB[CPU and host RAM]
+        GB[GPU and GPU memory]
+        HB --- CB
+        HB --- GB
+    end
+```
+
+```mermaid
+sequenceDiagram
+    participant Editor
+    participant Note
+    Editor->>Note: Follow wiki-link
+    Note-->>Editor: Open in tab
+```
+
 ## Final Paragraph
 
 > **Expected rendering:** This final summary is an ordinary paragraph following a numbered physical blank row and remains reachable through document-end navigation.

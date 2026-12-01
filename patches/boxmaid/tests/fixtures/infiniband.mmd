@@ -1,0 +1,17 @@
+flowchart LR
+    subgraph A[Node A]
+        CA[CPU and host RAM]
+        GA[GPU and GPU memory]
+        HA[InfiniBand HCA]
+        CA --- HA
+        GA --- HA
+    end
+    HA --- S[InfiniBand switch fabric]
+    S --- HB[InfiniBand HCA]
+    subgraph B[Node B]
+        HB
+        CB[CPU and host RAM]
+        GB[GPU and GPU memory]
+        HB --- CB
+        HB --- GB
+    end

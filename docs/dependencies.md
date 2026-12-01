@@ -8,6 +8,84 @@ change the resolved third-party graph or `vendor/`. The 0.5.0 spell-checking
 release adds only the first-party `oom-spell` package and the pinned static data
 described below; the resolved third-party graph and `vendor/` remain unchanged.
 
+## Bounded Mermaid renderer
+
+`oom-edit-core` adds the exact registry pin `boxmaid =0.1.1`, with default
+features disabled. A workspace `[patch.crates-io]` override selects the audited
+source under `patches/boxmaid`, matching the existing hjkl/tree-sitter forks.
+The fork is excluded from
+workspace membership. Its library depends only on the existing locked `regex`
+family; the renderer itself adds no transitive package. `make vendor` records
+the local package and core edge. The required advisory upgrades below also change
+two existing registry packages in the vendored tree.
+
+- **License:** MIT. The unmodified upstream grant remains in the fork and is
+  reproduced in `THIRD-PARTY-NOTICES.md` and the binary's bundled notices.
+- **Maintenance signal:** upstream repository `rickthegreatest/boxmaid` was created
+  and last pushed on 2026-10-18 when checked on 2026-12-01. This is a young project,
+  not an established maintenance history. The local fork adds checked allocation
+  and work budgets, with exact notebook, representative-family and rejection tests.
+- **Popularity baseline:** GitHub reported one star and zero forks on 2026-12-01.
+  Adoption is limited; the small library graph and auditable local source are the
+  reasons for selection, rather than popularity.
+- **Source review:** the crates.io archive SHA-256, upstream commit, original
+  manifest, safety changes and limits are recorded in
+  [`patches/boxmaid/PATCHES.md`](../patches/boxmaid/PATCHES.md). The library forbids
+  unsafe code and has no build script, terminal or network dependencies. The
+  original CLI/widget/example sources are inactive. Review covered parser/layout
+  allocation and numeric paths, including packet ranges, Gantt dates/durations,
+  grouped edges, graph ranks/segments and canvas dimensions. The editor maps owned
+  cells to its existing semantic styles and exposes no Boxmaid type.
+- **Could we hand-roll this?** Wiki-link syntax and local resolution use the
+  existing parser plus project code, with no added dependency. Mermaid is a larger
+  gap: maintaining parsers and layouts across 22 families would require thousands
+  of lines. Reusing this narrow text library adds one external package and no new
+  transitive packages, rather than a browser, JavaScript engine or image stack.
+  Its selective syntax coverage and source fallback are documented in the Markdown
+  spec and user guide.
+- **Downstream identity:** consumers repeat the Boxmaid crates.io override at the
+  editor's exact Git revision, alongside the existing patches. The independent
+  consumer verifies all six guarded Git sources. `make vendor` preserves this
+  fork under `patches/` and vendors the registry dependencies under `vendor/`,
+  just as it does for the other patched crates.
+- **Validation:** `make test-mermaid-renderer` owns the fork tests. Normal format,
+  lint and test gates include the fork; `make deny` and `make audit` evaluate the
+  resulting full dependency graph.
+
+## Required parser and Rustix advisory updates
+
+The first full gate rejected the previous parser and a pre-existing transitive
+soundness advisory. This change upgrades `pulldown-cmark` from 0.13.4 to the exact
+0.13.6 pin, and the locked transitive `rustix` from 1.1.4 to 1.1.6. There are no
+new transitive packages or advisory exceptions.
+
+- **Reason:** enabling wiki-links reaches
+  [RUSTSEC-2026-0414](https://rustsec.org/advisories/RUSTSEC-2026-0414.html) and
+  [RUSTSEC-2026-0433](https://rustsec.org/advisories/RUSTSEC-2026-0433.html).
+  Version 0.13.6 contains both fixes. The zero-advisory gate also requires fixing
+  [RUSTSEC-2026-0486](https://rustsec.org/advisories/RUSTSEC-2026-0486.html), whose
+  zero-length extended-attribute buffer fix is in Rustix 1.1.6. The editor does
+  not call those attribute APIs; the project policy includes transitive unsoundness.
+- **Licenses:** pulldown-cmark remains MIT. Rustix remains
+  `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`; the MIT alternative complies
+  with project policy. Applicable license files are unchanged.
+- **Maintenance and adoption:** official GitHub metadata on 2026-12-01 reported
+  2,773 stars / 329 forks for `pulldown-cmark/pulldown-cmark` and 2,178 stars /
+  338 forks for `bytecodealliance/rustix`; both repositories were active and last
+  pushed on 2026-11-30. These are patched releases from existing upstreams, with
+  fixes linked by RustSec. Both packages were in the workspace before this work.
+- **Vendored review:** only these two registry package directories change. Both
+  archives match their lockfile checksums and all 381 file hashes in their vendored
+  checksum manifests verify. Review covered the wiki-link parser fixes, Rustix
+  zero-buffer handling, manifests and build scripts; test-generation and compiler
+  probing changes add no build-script networking or new external executable.
+  Runtime tests cover the workspace integrations. An empty-alias regression first
+  produced 63 links instead of six on 0.13.4, then passed on 0.13.6.
+- **Could we hand-roll this?** Replacing a complete CommonMark parser or the
+  established platform I/O dependency graph is disproportionate and would not be
+  a smaller or safer fix. Updating the existing packages clears the advisories
+  while retaining the current ownership boundaries and permissive licenses.
+
 ## Direct SHA-256 dependency for disk versions
 
 The editor core promotes already-locked and already-vendored `sha2 =0.10.9` to a
@@ -93,6 +171,7 @@ dependencies, and add no package or transitive code to the resolved Cargo graph.
 
 | Crate | Exact version | License | Why it's needed | Could we hand-roll this? |
 | --- | --- | --- | --- | --- |
+| `boxmaid` | `=0.1.1` | MIT | Bounded terminal-text Mermaid rendering in Normal/Select; see the assessment above. | No. Maintaining 22 diagram parsers and layouts would require thousands of lines. |
 | `hjkl-engine` | `=0.39.0` | MIT | Core editing engine: document model, undo/redo, search, commands. Provides the `Engine` type that `oom-edit-core` wraps. | No. Deeply complex state machine with undo/redo, search, and command dispatch. Hand-rolling would be thousands of lines. |
 | `hjkl-buffer` | `=0.39.0` | MIT | Rope-based text buffer with cursor/selection model. Required by `hjkl-engine`. | No. Rope data structure with offset tracking is non-trivial. |
 | `hjkl-vim` | `=0.39.0` | MIT | Private editing mechanics behind the four-mode public session. Its Normal/Insert/Visual states are confined to `vim.rs`; rendered Select translates renderer-neutral character, line, and block projections through that wrapper. | No. Complete Vim keymap, command parsing, and undo/redo transitions. |
@@ -108,13 +187,14 @@ dependencies, and add no package or transitive code to the resolved Cargo graph.
 | `tree-sitter-c` | `=0.24.2` | MIT | C/C++ grammar (for C code blocks). | No. |
 | `tree-sitter-yaml` | `=0.7.2` | MIT | YAML grammar (for YAML front matter). | No. |
 | `tree-sitter-toml-ng` | `=0.7.0` | MIT | TOML grammar (for TOML front matter). Replaced `tree-sitter-toml` due to tree-sitter ABI incompatibility (see below). | No. |
-| `pulldown-cmark` | `=0.13.4` | MIT | Markdown parser for rendering and offset-based event iteration. Used to parse markdown and map front-matter boundaries. | No. Full CommonMark parser with extensions. |
+| `pulldown-cmark` | `=0.13.6` | MIT | Markdown parser for rendering and offset-based event iteration. Used to parse markdown and map front-matter boundaries. | No. Full CommonMark parser with extensions. |
 | `gray_matter` | `=0.3.2` | MIT | Front-matter extraction (YAML + TOML). Parses `---` delimited metadata blocks at document start. | Small: front-matter extraction is ~50 lines of regex. Could be hand-rolled, but gray_matter is well-tested and handles edge cases (quoted values, escape sequences). |
 
 ## Patched dependencies
 
 | Crate | Version | License | Why patched | Patch |
 | --- | --- | --- | --- | --- |
+| `boxmaid` | `0.1.1` (local fork) | MIT | Check canvas allocation, graph expansion and numeric work before rendering; exclude inactive terminal/CLI dependencies. | [`patches/boxmaid/PATCHES.md`](../patches/boxmaid/PATCHES.md) + `[patch.crates-io]` in root `Cargo.toml` |
 | `dirs-sys` | `0.5.0` (local fork) | MIT OR Apache-2.0 | Removed transitive dependency on `option-ext` (MPL-2.0, copyleft). Hand-rolled the 3-line `OptionExt::contains` utility locally. | `crates/dirs-sys-patched/` + `[patch.crates-io]` in root `Cargo.toml` |
 | `hjkl-buffer` | `0.39.0` (local fork) | MIT | Exposes the current undo node's stable sequence through one read-only accessor. Dirty tracking cannot derive this identity from undo depth, while serializing the full undo tree on each history key violates the editor latency budget. | `patches/hjkl-buffer/` + `[patch.crates-io]` in root `Cargo.toml` |
 | `hjkl-engine` | `0.39.0` (local fork) | MIT | Uses Ropey character boundaries to strip CRLF and Unicode line separators from row snapshots. Upstream subtracts one byte, which can split NEL and panic on Insert exit. | `patches/hjkl-engine/` + `[patch.crates-io]` in root `Cargo.toml` |

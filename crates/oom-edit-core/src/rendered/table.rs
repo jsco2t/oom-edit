@@ -36,6 +36,7 @@ pub fn render_table(
         rows,
         source_span,
         TABLE_WIDTH_FLOOR as u16,
+        &mut |_| 1,
     )
     .into_iter()
     .map(|line| line.into_parts().0)
@@ -68,6 +69,7 @@ pub(super) fn render_table_with_rows<'a>(
     rows: &'a [Vec<Vec<Inline>>],
     source_span: std::ops::Range<usize>,
     available_width: u16,
+    register: &mut impl FnMut(&str) -> usize,
 ) -> Vec<RenderedTableLine<'a>> {
     if header.is_empty() || alignments.is_empty() {
         return Vec::new();
@@ -80,9 +82,9 @@ pub(super) fn render_table_with_rows<'a>(
 
     // Step 1: Compute cell contents as plain text with display widths
     let mut cells = Vec::with_capacity(total_rows);
-    cells.push(compute_cells(header, num_cols));
+    cells.push(compute_cells(header, num_cols, register));
     for row in rows {
-        cells.push(compute_cells(row, num_cols));
+        cells.push(compute_cells(row, num_cols, register));
     }
 
     // Step 2: Compute column widths (max cell width per column, capped at CELL_CAP)
@@ -178,11 +180,15 @@ fn shrink_columns_to_fit(widths: &mut [usize], content_budget: usize) {
 }
 
 /// Compute cell text and display width for a row of inlines.
-fn compute_cells<'a>(row: &'a [Vec<Inline>], num_cols: usize) -> Vec<Cell<'a>> {
+fn compute_cells<'a>(
+    row: &'a [Vec<Inline>],
+    num_cols: usize,
+    register: &mut impl FnMut(&str) -> usize,
+) -> Vec<Cell<'a>> {
     let mut cells = Vec::with_capacity(num_cols);
     for ci in 0..num_cols {
         if ci < row.len() {
-            let mapped = inline_to_mapped(&row[ci], SemanticStyle::Text);
+            let mapped = inline_to_mapped(&row[ci], SemanticStyle::Text, register);
             let w = mapped.width();
             cells.push(Cell {
                 mapped,
@@ -199,7 +205,11 @@ fn compute_cells<'a>(row: &'a [Vec<Inline>], num_cols: usize) -> Vec<Cell<'a>> {
 }
 
 /// Convert a row of inlines while retaining each leaf's source ownership.
-fn inline_to_mapped<'a>(inlines: &'a [Inline], style: SemanticStyle) -> MappedLine<'a> {
+fn inline_to_mapped<'a>(
+    inlines: &'a [Inline],
+    style: SemanticStyle,
+    register: &mut impl FnMut(&str) -> usize,
+) -> MappedLine<'a> {
     let mut line = MappedLine::default();
     for inline in inlines {
         match inline {
@@ -208,19 +218,25 @@ fn inline_to_mapped<'a>(inlines: &'a [Inline], style: SemanticStyle) -> MappedLi
             }
             Inline::Code(leaf) => append_leaf(&mut line, leaf, SemanticStyle::CodeSpan),
             Inline::Emph(inner) => {
-                line.append(inline_to_mapped(inner, SemanticStyle::Emphasis));
+                line.append(inline_to_mapped(inner, SemanticStyle::Emphasis, register));
             }
             Inline::Strong(inner) => {
-                line.append(inline_to_mapped(inner, SemanticStyle::Strong));
+                line.append(inline_to_mapped(inner, SemanticStyle::Strong, register));
             }
             Inline::Strike(inner) => {
-                line.append(inline_to_mapped(inner, SemanticStyle::Strikethrough));
+                line.append(inline_to_mapped(
+                    inner,
+                    SemanticStyle::Strikethrough,
+                    register,
+                ));
             }
-            Inline::Link { text, .. } => {
-                line.append(inline_to_mapped(text, SemanticStyle::Link));
+            Inline::Link { text, dest, .. } => {
+                line.append(inline_to_mapped(text, SemanticStyle::Link, register));
+                line.push_generated(&format!(" [{}]", register(dest)), SemanticStyle::Link);
             }
-            Inline::Image { alt, .. } => {
-                line.append(inline_to_mapped(alt, SemanticStyle::Link));
+            Inline::Image { alt, dest } => {
+                line.append(inline_to_mapped(alt, SemanticStyle::Link, register));
+                line.push_generated(&format!(" [{}]", register(dest)), SemanticStyle::Link);
             }
             Inline::FootnoteRef(leaf) => append_leaf(&mut line, leaf, SemanticStyle::Link),
             Inline::Html(leaf) => append_leaf(&mut line, leaf, SemanticStyle::HtmlRaw),
@@ -504,7 +520,7 @@ mod tests {
             TableAlignment::Center,
             TableAlignment::Right,
         ];
-        let lines = render_table_with_rows(&alignments, &header, &rows, 0..100, 40);
+        let lines = render_table_with_rows(&alignments, &header, &rows, 0..100, 40, &mut |_| 1);
         assert!(lines
             .iter()
             .all(|line| line.mapped.width() <= TABLE_WIDTH_FLOOR));
@@ -542,7 +558,7 @@ mod tests {
     fn empty_columns_retain_one_content_cell() {
         let header = vec![Vec::new(), Vec::new()];
         let alignments = vec![TableAlignment::Left, TableAlignment::Left];
-        let lines = render_table_with_rows(&alignments, &header, &[], 0..10, 80);
+        let lines = render_table_with_rows(&alignments, &header, &[], 0..10, 80, &mut |_| 1);
 
         assert!(lines.iter().all(|line| line.mapped.width() == 9));
     }
@@ -585,7 +601,8 @@ mod tests {
             let rows = (0..body_count)
                 .map(|index| make_row(&["row", if index == 0 { "one" } else { "value" }]))
                 .collect::<Vec<_>>();
-            let rendered = render_table_with_rows(&alignments, &header, &rows, 0..100, 80);
+            let rendered =
+                render_table_with_rows(&alignments, &header, &rows, 0..100, 80, &mut |_| 1);
             let boundaries = rendered
                 .iter()
                 .filter(|line| line.mapped.text().starts_with("│-"))
@@ -622,12 +639,19 @@ mod tests {
         let rows = vec![make_row(&[long, long]), make_row(&[long, long])];
         let alignments = vec![TableAlignment::Left, TableAlignment::Left];
         let boundary = |available_width| {
-            render_table_with_rows(&alignments, &header, &rows, 0..100, available_width)
-                .into_iter()
-                .find(|line| line.mapped.text().starts_with("│-"))
-                .unwrap()
-                .mapped
-                .text()
+            render_table_with_rows(
+                &alignments,
+                &header,
+                &rows,
+                0..100,
+                available_width,
+                &mut |_| 1,
+            )
+            .into_iter()
+            .find(|line| line.mapped.text().starts_with("│-"))
+            .unwrap()
+            .mapped
+            .text()
         };
 
         let narrow = boundary(80);
@@ -1058,7 +1082,7 @@ mod tests {
     #[test]
     fn unicode_header_style_excludes_only_character_borders() {
         let source_row = make_row(&["café東京🙂"]);
-        let cells = compute_cells(&source_row, 1);
+        let cells = compute_cells(&source_row, 1, &mut |_| 1);
         let lines = build_data_row(
             &cells,
             &[TableAlignment::Left],

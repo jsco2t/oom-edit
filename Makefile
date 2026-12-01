@@ -16,6 +16,8 @@ DOWNSTREAM_SNAPSHOT ?=
 TREE_SITTER ?= tree-sitter
 GRAMMAR_OUTPUT ?= patches/tree-sitter-md/tree-sitter-markdown/src
 PERF_ROOT ?= $(CURDIR)
+UPDATE_PACKAGE ?=
+UPDATE_VERSION ?=
 
 .PHONY: help
 help: ## Show this help (default)
@@ -57,8 +59,22 @@ sync-notices: ## Refresh the byte-identical crate-local copy of canonical third-
 # ---------------------------------------------------------------------------
 # Test
 # ---------------------------------------------------------------------------
+.PHONY: test-wiki-links
+test-wiki-links: ## Verify wiki rendering, exact link activation and local tab navigation
+	cargo test --package oom-edit-core --test wiki_links --offline --locked
+	cargo test --package oom-edit --test pane_public --offline --locked wiki_links
+
+.PHONY: test-mermaid-renderer
+test-mermaid-renderer: ## Verify bounded Mermaid parser and layout work
+	cargo test --manifest-path patches/boxmaid/Cargo.toml --lib --offline --locked
+
+.PHONY: test-mermaid
+test-mermaid: test-mermaid-renderer ## Verify Mermaid modes, selections and retained rendering
+	cargo test --package oom-edit-core --test mermaid --offline --locked
+	cargo test --package oom-edit --test pane_public --offline --locked mermaid
+
 .PHONY: test
-test: feature-workflow-test tui-perf-test realistic-perf-test interaction-perf-compare-test acceptance-1mb-perf-test rss-stability-test ci-workflow-test drd-coverage-test grammar-generation-test downstream-tool-test terminal-guard-tool-test ## Run the full test suite
+test: test-mermaid-renderer feature-workflow-test tui-perf-test realistic-perf-test interaction-perf-compare-test acceptance-1mb-perf-test rss-stability-test ci-workflow-test drd-coverage-test grammar-generation-test downstream-tool-test terminal-guard-tool-test ## Run the full test suite
 	bash scripts/with-isolated-config.sh cargo test --workspace --offline --locked
 
 .PHONY: downstream-tool-test
@@ -263,11 +279,13 @@ terminal-guard-tool-test: ## Verify native PTY terminal-state comparison guards
 .PHONY: fmt
 fmt: ## Auto-format the workspace
 	cargo fmt --all
+	cargo fmt --manifest-path patches/boxmaid/Cargo.toml
 	rustfmt --edition 2021 fixtures/downstream/src/lib.rs
 
 .PHONY: fmt-check
 fmt-check: ## Format check (CI gate)
 	cargo fmt --all -- --check
+	cargo fmt --manifest-path patches/boxmaid/Cargo.toml -- --check
 	rustfmt --edition 2021 --check fixtures/downstream/src/lib.rs
 
 # ---------------------------------------------------------------------------
@@ -276,6 +294,7 @@ fmt-check: ## Format check (CI gate)
 .PHONY: lint
 lint: ## Clippy with -D warnings (CI gate)
 	cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+	cargo clippy --manifest-path patches/boxmaid/Cargo.toml --lib --tests --offline --locked -- -D warnings
 
 .PHONY: lint-fix
 lint-fix: ## Apply safe clippy suggestions
@@ -294,6 +313,7 @@ ci: ## Run release, core, strict coverage, example, documentation and performanc
 	$(MAKE) bench-check
 	$(MAKE) bench
 
+# Use literal make in the summary recipe so --dry-run never executes it.
 .PHONY: check
 check: ## Run fmt-check + lint + build + test + deny + audit + data-license-check (with summary)
 	@PASS=0; FAIL=0; \
@@ -307,14 +327,14 @@ check: ## Run fmt-check + lint + build + test + deny + audit + data-license-chec
 	echo "=== oom-edit CI gate ==="; \
 	echo ""; \
 	echo "fmt-check"; \
-	if cargo fmt --all -- --check 2>&1 && rustfmt --edition 2021 --check fixtures/downstream/src/lib.rs 2>&1; then \
+	if cargo fmt --all -- --check 2>&1 && cargo fmt --manifest-path patches/boxmaid/Cargo.toml -- --check 2>&1 && rustfmt --edition 2021 --check fixtures/downstream/src/lib.rs 2>&1; then \
 		echo "[PASS] fmt-check"; PASS=$$((PASS + 1)); \
 	else \
 		echo "[FAIL] fmt-check"; FAIL=$$((FAIL + 1)); fmt_ok=false; \
 	fi; \
 	echo ""; \
 	echo "lint"; \
-	if cargo clippy --workspace --all-targets --offline --locked -- -D warnings 2>&1; then \
+	if cargo clippy --workspace --all-targets --offline --locked -- -D warnings 2>&1 && cargo clippy --manifest-path patches/boxmaid/Cargo.toml --lib --tests --offline --locked -- -D warnings 2>&1; then \
 		echo "[PASS] lint"; PASS=$$((PASS + 1)); \
 	else \
 		echo "[FAIL] lint"; FAIL=$$((FAIL + 1)); lint_ok=false; \
@@ -341,6 +361,7 @@ check: ## Run fmt-check + lint + build + test + deny + audit + data-license-chec
 		&& PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_regenerate_markdown.py' 2>&1 \
 		&& PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_downstream.py' 2>&1 \
 		&& PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_terminal_guard_pty.py' 2>&1 \
+		&& make test-mermaid-renderer 2>&1 \
 		&& bash scripts/with-isolated-config.sh cargo test --workspace --offline --locked 2>&1; then \
 		echo "[PASS] test"; PASS=$$((PASS + 1)); \
 	else \
@@ -420,6 +441,15 @@ doc: ## Generate documentation (no deps)
 .PHONY: vendor
 vendor: ## Re-vendor dependencies (requires network)
 	cargo vendor
+
+.PHONY: update-dependency
+update-dependency: ## Pin a resolved update (UPDATE_PACKAGE=crate UPDATE_VERSION=x.y.z), then vendor
+	@test -n "$(UPDATE_PACKAGE)" -a -n "$(UPDATE_VERSION)"
+	@update_directory=$$(mktemp -d); \
+	trap 'rmdir "$$update_directory"' EXIT; \
+	cd "$$update_directory"; \
+	cargo update --manifest-path "$(CURDIR)/Cargo.toml" --package "$(UPDATE_PACKAGE)" --precise "$(UPDATE_VERSION)"
+	$(MAKE) vendor
 
 # ---------------------------------------------------------------------------
 # Bench

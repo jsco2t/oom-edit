@@ -157,7 +157,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert!(matches!(operation, "delete" | "change" | "mode" | "reload"));
     assert_eq!(line, if language == "rust" { 3000 } else { 20000 });
     let source = fs::read_to_string(fixture)?;
-    assert_eq!(source.len(), 1_048_722, "fixture bytes changed");
+    assert_eq!(source.len(), 1_050_282, "fixture bytes changed");
     let source_hash = hash(&source);
     let base = std::env::temp_dir().join(format!(
         "oom-edit-rss-{}-{}",

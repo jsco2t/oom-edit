@@ -2,27 +2,28 @@
 
 The canonical credential-free origin is `https://github.com/jsco2t/oom-edit`.
 Cargo patches belong to the consuming workspace: a dependency's root patches
-do not propagate. Pin the editor and all four patches to one full immutable
+do not propagate. Pin the editor and all five patches to one full immutable
 commit, not a branch or an unapproved future tag.
 
-The example below uses the published `v0.6.0` commit. For a newer candidate or
-release, use its full committed SHA for all five sources. A local candidate
-can be prepared through an isolated Git URL rewrite without changing the
+Replace every `<full candidate SHA>` placeholder below with the same immutable
+40-character commit containing these sources. All six Git sources must agree.
+A local candidate can be prepared through an isolated Git URL rewrite without changing the
 working repository or its Git history. Verify the exact tag only after that
 tag has been separately created and published.
 
 ```toml
 [dependencies]
-oom-edit = { git = "https://github.com/jsco2t/oom-edit", rev = "87d5b48f766eb35f30c2136e23d2a4448329713b" }
+oom-edit = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
 
 [patch.crates-io]
-hjkl-buffer = { git = "https://github.com/jsco2t/oom-edit", rev = "87d5b48f766eb35f30c2136e23d2a4448329713b" }
-hjkl-engine = { git = "https://github.com/jsco2t/oom-edit", rev = "87d5b48f766eb35f30c2136e23d2a4448329713b" }
-tree-sitter-md = { git = "https://github.com/jsco2t/oom-edit", rev = "87d5b48f766eb35f30c2136e23d2a4448329713b" }
-dirs-sys = { git = "https://github.com/jsco2t/oom-edit", rev = "87d5b48f766eb35f30c2136e23d2a4448329713b" }
+hjkl-buffer = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
+hjkl-engine = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
+tree-sitter-md = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
+dirs-sys = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
+boxmaid = { git = "https://github.com/jsco2t/oom-edit", rev = "<full candidate SHA>" }
 ```
 
-Replace **all five** `rev` values together when testing another candidate. A
+Replace **all six** `rev` values together when testing another candidate. A
 consumer using cargo-deny must explicitly allow this origin in its own policy:
 
 ```toml
@@ -54,11 +55,11 @@ The resulting consumer owns `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`,
 The check uses a newly created empty Cargo home and `--offline --locked` for
 metadata, warning-denied Clippy and tests. It asserts the workspace boundary,
 fixture-local source paths, exact manifest patches, and the actual lockfile
-and resolved Git provenance of the editor and all four patches. It drives
+and resolved Git provenance of the editor and all five patches. It drives
 construction, input, owned frames, hints, bindings, undo and correlated
 close-all events. A target cache is only compiled output, never a source seed.
 
-The negative check mutates the actual resolved graph for each of the five
+The negative check mutates the actual resolved graph for each of the six
 sources and verifies rejection. A separate temporary copy corrupts a real
 vendored source file and must fail Cargo's checksum validation; the original
 consumer is not changed. Directory-to-directory Cargo vendoring can create an
@@ -80,6 +81,6 @@ validation targets; it does not depend on a tag that does not yet exist.
 After separate publication authorization and a successful release push, prepare
 a **new** consumer with `DOWNSTREAM_TAG=v0.7.1` and the gated SHA still supplied
 as `DOWNSTREAM_REV`. Then run `make downstream-tag-check` with those same
-variables. This selects the actual tag for all five Git sources and asserts
+variables. This selects the actual tag for all six Git sources and asserts
 that their resolved commit equals the gated SHA. The tag target is never part
 of a pre-tag gate and does not create or push any ref.

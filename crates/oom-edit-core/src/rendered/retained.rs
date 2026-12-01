@@ -204,7 +204,7 @@ impl RetainedBlockModel {
             && old_text.is_char_boundary(end)
         {
             if let Some((index, block)) = self.model.blocks.iter().enumerate().find(|(_, block)| {
-                matches!(&block.kind, BlockKind::CodeFence { content_span, indented: false, .. }
+                matches!(&block.kind, BlockKind::CodeFence { content_span, indented: false, diagram: None, .. }
                     if content_span.start <= start && end <= content_span.end)
             }) {
                 let old_line_start = old_text[..start].rfind('\n').map_or(0, |at| at + 1);
@@ -645,7 +645,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/kitchen-sink-1mb.md");
         let original = std::fs::read_to_string(path).unwrap();
-        assert_eq!(original.len(), 1_048_722);
+        assert_eq!(original.len(), 1_050_282);
         for (first_line, ranges) in [
             (600, vec![18003..18518, 18524..18551, 18556..18557]),
             (130, std::iter::once(3948..4243).collect()),
@@ -830,7 +830,7 @@ mod tests {
             .blocks
             .iter()
             .position(|block| {
-                matches!(&block.kind, BlockKind::CodeFence { content_span, indented: false, .. }
+                matches!(&block.kind, BlockKind::CodeFence { content_span, indented: false, diagram: None, .. }
                     if content_span.start < range.start && range.end < content_span.end)
             })
             .expect("edit must stay inside a fenced code body");

@@ -93,6 +93,11 @@ fn public_facade_types_are_available_at_crate_root() {
     let _: Result<EditorSession, OpenError> = EditorSession::open_existing(Path::new("/missing"));
     let _: Effect = Effect::ReloadCurrentRequested { force: true };
     let _: Effect = Effect::ReloadAllRequested;
+    let _: Effect = Effect::FollowLinkRequested {
+        path: "note.md".into(),
+        fragment: None,
+    };
+    let _: Option<Vec<Effect>> = session.jump_to_heading("root");
     let _: Mode = session.mode();
     let _: fn(&EditorSession) -> Option<usize> = EditorSession::rendered_search_prompt_cursor;
     let _: fn(&EditorSession) -> Option<oom_edit_core::SearchStatus> = EditorSession::search_status;

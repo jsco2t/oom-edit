@@ -340,8 +340,11 @@ the original 12-case comparison inventory remains unchanged.
 ## Exact 1 MiB kitchen-sink interaction acceptance
 
 `examples/kitchen-sink-1mb.md` is a separate, authored-pattern fixture with
-large Rust and Go fences. Its exact size is 1,048,722 bytes and its SHA-256 is
-`1a7676c0af7b6c82480a6e0b60b56748b0cbd028ffef9808b6422d5dacb302e7`.
+large Rust and Go fences. Its exact size is 1,050,282 bytes and its SHA-256 is
+`15145c1a5f935f5ee1fdadc6ab2ee8e4f2034cdbeecc7f6c3021987afeb9ecf5`.
+The wiki-link/Mermaid example section updates the fixture identity; previously recorded
+measurements below used the earlier fixture. Compare candidate and baseline with the
+same current fixture using the preparation targets; performance budgets are unchanged.
 `make bench-acceptance-1mb` runs five fresh-process public-pane trials at
 100×41, checking 1,000 consecutive keys in each of six navigation scenarios
 before and after a retained edit, Select motion and edit results, plus

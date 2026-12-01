@@ -22,7 +22,7 @@ from acceptance_1mb_edit_cycles import SCENARIOS, parse_cycles
 
 class AcceptanceRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.fixture_hash = "ca92723f82226a02"
+        self.fixture_hash = "320434ef8fa67f2c"
 
     def rows(self, *, case: str = "nav", count: int = 3) -> str:
         common = f"{self.fixture_hash}\t{case}\t500\tj\tflat"
@@ -54,10 +54,10 @@ class AcceptanceRunnerTests(unittest.TestCase):
     def test_edit_cycle_contract_requires_every_exact_result(self) -> None:
         self.assertEqual(len(SCENARIOS), 4)
         scenario = SCENARIOS[0]
-        header = ("RUN-CYCLES\tca92723f82226a02\tselect-delete-cycles\t3000"
+        header = ("RUN-CYCLES\t320434ef8fa67f2c\tselect-delete-cycles\t3000"
                   "\tj\tflat\t2\t3000")
         cycles = [
-            f"CYCLE\tca92723f82226a02\tselect-delete-cycles\t3000\t{index}"
+            f"CYCLE\t320434ef8fa67f2c\tselect-delete-cycles\t3000\t{index}"
             "\t100\t200\tdeadbeefdeadbeef\t43647\tnormal\t300\t400"
             for index in range(2)
         ]
